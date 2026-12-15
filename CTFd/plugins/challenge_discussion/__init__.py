@@ -15,7 +15,15 @@ import csv
 import datetime
 import io
 
-from flask import Blueprint, jsonify, render_template, request, Response, abort
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    jsonify,
+    render_template,
+    request,
+)
 
 from CTFd.models import Challenges, Solves, Users, db
 from CTFd.plugins import register_plugin_assets_directory, register_plugin_script
@@ -277,9 +285,28 @@ def _get_accessible_challenge(challenge_id, user):
     if not challenge:
         return None
     if user.type != "admin":
-        if challenge.state != "visible" or not can_access_challenge(challenge, user):
+        if (
+            challenge.state != "visible"
+            or not can_access_challenge(challenge, user)
+            or _blocked_by_warden(challenge_id, user)
+        ):
             return None
     return challenge
+
+
+def _blocked_by_warden(challenge_id, user):
+    """Honor Warden challenge blocks on this plugin's custom routes.
+
+    Warden protects CTFd's challenge list, detail, and attempt endpoints itself.
+    Discussion and writeup URLs live outside those paths, so they must opt into
+    the same account-level block without making Warden a hard dependency.
+    """
+    if "warden" not in current_app.blueprints:
+        return False
+
+    from CTFd.plugins.warden.blocks import blocked_for
+
+    return challenge_id in blocked_for(user)
 
 
 def _get_accessible_challenge_or_404(challenge_id, user):

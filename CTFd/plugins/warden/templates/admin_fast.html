@@ -1,0 +1,78 @@
+{% extends "admin/base.html" %}
+{% from warden_filters import filter_bar with context %}
+
+{% block content %}
+<div class="jumbotron">
+  <div class="container">
+    <h1>Fast solves</h1>
+    <p>Players who solved several challenges in a short time</p>
+  </div>
+</div>
+<div class="container">
+  {% include warden_nav %}
+  {% if message %}<div class="alert alert-info" role="status">{{ message }}</div>{% endif %}
+
+  <p>
+    A player who submits the right flag for several challenges within a few minutes usually got the flags from
+    somewhere else, or is submitting flags found by someone outside the {{ 'team' if teams_mode else 'player' }}.
+    Every solve is checked, including those made before Warden was installed.
+  </p>
+  {% if teams_mode %}<p class="text-muted">
+    One member often submits flags found by teammates; check the challenges and the team's other members before acting.
+  </p>{% endif %}
+
+  <form method="POST" class="mb-5">
+    <input type="hidden" name="nonce" value="{{ Session.nonce }}"><input type="hidden" name="action" value="fast-settings">
+    <div class="form-inline mb-3">
+      <label class="mr-2" for="fast-count">Report a player who solves</label>
+      <input type="number" min="2" max="50" class="form-control mr-2" style="width:6em" id="fast-count" name="count" value="{{ limits.count }}">
+      <label class="mr-2" for="fast-seconds">challenges within</label>
+      <input type="number" min="10" max="86400" class="form-control mr-2" style="width:7em" id="fast-seconds" name="seconds" value="{{ limits.seconds }}">
+      <label>seconds.</label>
+    </div>
+    {% if challenges %}
+    <details class="mb-3">
+      <summary>Ignored challenges ({{ challenges | selectattr('ignored') | list | length }})</summary>
+      <p class="text-muted small mt-2">Tick challenges that are meant to be solved instantly, such as a welcome or sanity check flag.</p>
+      <div class="table-responsive"><table class="table table-sm">
+        <thead><tr><th style="width:3em">Ignore</th><th>Challenge</th><th>Category</th></tr></thead>
+        <tbody>{% for c in challenges %}<tr>
+          <td><input type="checkbox" name="ignore" value="{{ c.id }}" aria-label="Ignore {{ c.name }}" {% if c.ignored %}checked{% endif %}></td>
+          <td>{{ c.name }}</td>
+          <td class="text-muted">{{ c.category }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% endif %}
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
+
+  {{ filter_bar(filters, 'warden.fast_solves', 'Filter solve bursts') }}
+  <h3>Solve bursts <span class="text-muted h5">({{ total }})</span></h3>
+  <div class="table-responsive"><table class="table table-hover">
+    <thead><tr><th>Player</th><th>Time (UTC)</th><th>Solves</th><th>Challenges</th><th>IP</th></tr></thead>
+    <tbody>{% for b in bursts %}<tr>
+      <td>
+        {% if b.user_id in users %}<a href="{{ warden_user_url(b.user_id) }}">{{ users[b.user_id].name }}</a>{% else %}Deleted user{% endif %}
+        {% if teams_mode %}<small class="d-block text-muted">{% if b.team_id in teams %}<a class="text-muted" href="{{ url_for('warden.account', account_id=b.team_id) }}">{{ teams[b.team_id].name }}</a>{% else %}No team{% endif %}</small>{% endif %}
+      </td>
+      <td class="text-nowrap">{{ b.start.strftime('%m-%d %H:%M:%S') }}<small class="d-block text-muted">to {{ b.end.strftime('%H:%M:%S') }}</small></td>
+      <td><span class="badge badge-warning">{{ b.solves | length }} in {{ duration(b.seconds) }}</span></td>
+      <td><details><summary>{{ b.solves | length }} challenges</summary>
+        <ul class="list-unstyled small mt-2 mb-0">{% for s in b.solves %}
+          <li><span class="text-muted text-monospace">{{ s.date.strftime('%H:%M:%S') }}</span>
+            {% if s.challenge_id in names %}<a href="{{ url_for('admin.challenges_detail', challenge_id=s.challenge_id) }}">{{ names[s.challenge_id] }}</a>{% else %}#{{ s.challenge_id }}{% endif %}</li>
+        {% endfor %}</ul>
+      </details></td>
+      <td>{{ b.ips | join(', ') or '—' }}</td>
+    </tr>{% else %}<tr><td colspan="5" class="text-muted">No solve bursts found.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if pages > 1 %}
+  <nav class="d-flex align-items-center my-3" aria-label="Pagination">
+    {% if page > 1 %}<a class="btn btn-sm btn-outline-secondary mr-3" href="{{ url_for('warden.fast_solves', page=page - 1, **filters.args()) }}">Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn btn-sm btn-outline-secondary ml-3" href="{{ url_for('warden.fast_solves', page=page + 1, **filters.args()) }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}
