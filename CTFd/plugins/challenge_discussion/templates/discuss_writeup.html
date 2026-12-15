@@ -10,6 +10,20 @@
 
 <div class="container">
 
+  {% if challenge.writeup_deadline %}
+  <div class="alert {{ 'alert-warning' if writeup_deadline_passed else 'alert-info' }}">
+    {% if writeup_locked %}
+      <strong>Writeup editing is closed.</strong> The deadline was
+    {% elif writeup_deadline_passed %}
+      <strong>The participant deadline has passed.</strong> Admin editing remains available. The deadline was
+    {% else %}
+      Writeups can be created or edited until
+    {% endif %}
+    <span data-time="{{ challenge.writeup_deadline | isoformat }}"></span>.
+    You can still read submitted and reviewed writeups.
+  </div>
+  {% endif %}
+
   {# ------------------------------------------------------------------ #}
   {# YOUR WRITEUP                                                        #}
   {# ------------------------------------------------------------------ #}
@@ -46,11 +60,11 @@
       <div id="writeup-editor">
         <form id="writeup-form">
           <div class="mb-3">
-            <textarea class="form-control font-monospace" id="writeup-content" rows="14"
+            <textarea class="form-control font-monospace" id="writeup-content" rows="14" {% if writeup_locked %}disabled{% endif %}
               placeholder="Write your solution here. Explain your thought process, tools used, and key insights. Markdown is supported."></textarea>
           </div>
           <div class="d-flex align-items-center gap-3">
-            <button type="submit" class="btn btn-success" id="writeup-save-btn">
+            <button type="submit" class="btn btn-success" id="writeup-save-btn" {% if writeup_locked %}disabled{% endif %}>
               <i class="fas fa-floppy-disk"></i> Save Writeup
             </button>
             <span id="writeup-save-status" class="text-muted small"></span>
@@ -72,7 +86,7 @@
             <p class="mb-1 small text-muted fw-semibold text-uppercase">Comment</p>
             <div id="review-comment-text" class="mb-0 small"></div>
           </div>
-          <button type="button" class="btn btn-outline-primary mt-3" id="revise-writeup-btn">
+          <button type="button" class="btn btn-outline-primary mt-3 {% if writeup_locked %}d-none{% endif %}" id="revise-writeup-btn">
             <i class="fas fa-pen"></i> Revise and Resubmit
           </button>
         </div>
@@ -187,6 +201,7 @@
   var CHALLENGE_ID    = {{ challenge.id }};
   var CURRENT_USER_ID = {{ user.id }};
   var IS_ADMIN        = {{ 'true' if user.type == 'admin' else 'false' }};
+  var WRITEUP_LOCKED  = {{ 'true' if writeup_locked else 'false' }};
   var CSRF_TOKEN      = window.init ? window.init.csrfNonce : '';
   var DISCUSSION_API_ROOT = "../../../api/v1/discussion";
 </script>

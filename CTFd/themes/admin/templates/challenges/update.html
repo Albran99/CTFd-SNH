@@ -170,6 +170,24 @@
 
 	{% block state %}
 	<div class="form-group">
+		<div class="custom-control custom-switch">
+			<input type="checkbox" class="custom-control-input" id="discussion-enabled" name="discussion_enabled" {% if challenge.discussion_enabled %}checked{% endif %}>
+			<label class="custom-control-label" for="discussion-enabled">Enable discussion and writeup pages</label>
+		</div>
+		<small class="form-text text-muted">
+			Controls the general discussion, post-solve discussion, and writeup pages. When disabled, only admins can access them.
+		</small>
+	</div>
+
+	<div class="form-group">
+		<label for="writeup-deadline">
+			Writeup editing deadline (UTC)<br>
+			<small class="form-text text-muted">Leave blank to allow writeups to be created and edited at any time.</small>
+		</label>
+		<input type="datetime-local" class="form-control" id="writeup-deadline" name="writeup_deadline" value="{% if challenge.writeup_deadline %}{{ challenge.writeup_deadline.strftime('%Y-%m-%dT%H:%M') }}{% endif %}">
+	</div>
+
+	<div class="form-group">
 		<label>
 			State<br>
 			<small class="form-text text-muted">Changes the state of the challenge (e.g. visible, hidden)</small>

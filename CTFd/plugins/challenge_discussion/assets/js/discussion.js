@@ -9,15 +9,15 @@
 (function () {
     "use strict";
 
-    function getChallengeId() {
+    function getChallengeData() {
         try {
             if (window.Alpine) {
                 var data = Alpine.store("challenge") && Alpine.store("challenge").data;
-                if (data && data.id) return data.id;
+                if (data && data.id) return data;
             }
         } catch (e) {}
         var input = document.querySelector("#challenge-window #challenge-id");
-        if (input && input.value) return input.value;
+        if (input && input.value) return { id: input.value, discussion_enabled: true };
         return null;
     }
 
@@ -56,8 +56,14 @@
     }
 
     function ensureButtons() {
-        var id = getChallengeId();
-        if (id) injectButtons(id);
+        var data = getChallengeData();
+        var modal = document.getElementById("challenge-window");
+        var existing = modal && modal.querySelector(".discussion-plugin-btn-group");
+        if (data && data.discussion_enabled === false) {
+            if (existing) existing.remove();
+            return;
+        }
+        if (data && data.id) injectButtons(data.id);
     }
 
     document.addEventListener("shown.bs.modal", function (e) {

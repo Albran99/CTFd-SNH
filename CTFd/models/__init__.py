@@ -126,6 +126,10 @@ class Challenges(db.Model):
     decay = db.Column(db.Integer, nullable=True)
     position = db.Column(db.Integer, nullable=False, default=0)
     function = db.Column(db.String(32), default="static")
+    discussion_enabled = db.Column(
+        db.Boolean, nullable=False, default=True, server_default=db.true()
+    )
+    writeup_deadline = db.Column(db.DateTime, nullable=True)
     module_id = db.Column(
         db.Integer, db.ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
     )

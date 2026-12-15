@@ -330,6 +330,7 @@
 
   document.getElementById("writeup-form").addEventListener("submit", function (e) {
     e.preventDefault();
+    if (WRITEUP_LOCKED && !IS_ADMIN) return;
     var content = document.getElementById("writeup-content").value.trim();
     if (!content) return;
 
@@ -365,6 +366,7 @@
   });
 
   document.getElementById("revise-writeup-btn").addEventListener("click", function () {
+    if (WRITEUP_LOCKED && !IS_ADMIN) return;
     if (!currentSubmission) return;
     document.getElementById("writeup-content").value = currentSubmission.content;
     document.getElementById("writeup-editor").classList.remove("d-none");

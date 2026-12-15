@@ -273,11 +273,12 @@ def _validate_text(value, field_name, max_length=MAX_CONTENT_LENGTH, required=Tr
 
 
 def _get_accessible_challenge(challenge_id, user):
-    challenge = Challenges.query.filter_by(id=challenge_id, state="visible").first()
+    challenge = Challenges.query.filter_by(id=challenge_id).first()
     if not challenge:
         return None
-    if user.type != "admin" and not can_access_challenge(challenge, user):
-        return None
+    if user.type != "admin":
+        if challenge.state != "visible" or not can_access_challenge(challenge, user):
+            return None
     return challenge
 
 
@@ -286,6 +287,32 @@ def _get_accessible_challenge_or_404(challenge_id, user):
     if not challenge:
         abort(404)
     return challenge
+
+
+def _discussion_enabled_for(challenge, user):
+    return user.type == "admin" or challenge.discussion_enabled
+
+
+def _writeup_locked_for(challenge, user, now=None):
+    if user.type == "admin":
+        return False
+    return _writeup_deadline_passed(challenge, now=now)
+
+
+def _writeup_deadline_passed(challenge, now=None):
+    if challenge.writeup_deadline is None:
+        return False
+    now = now or datetime.datetime.utcnow()
+    return now >= challenge.writeup_deadline
+
+
+def _disabled_response():
+    return jsonify(
+        {
+            "success": False,
+            "errors": "Discussion and writeup pages are disabled for this challenge.",
+        }
+    ), 403
 
 
 def _post_depth(post):
@@ -354,6 +381,8 @@ discussion_bp = Blueprint(
 def discuss_general(challenge_id):
     user = get_current_user()
     challenge = _get_accessible_challenge_or_404(challenge_id, user)
+    if not _discussion_enabled_for(challenge, user):
+        abort(403)
     return render_template("discuss_general.html", challenge=challenge, user=user)
 
 
@@ -362,6 +391,8 @@ def discuss_general(challenge_id):
 def discuss_spoiler(challenge_id):
     user = get_current_user()
     challenge = _get_accessible_challenge_or_404(challenge_id, user)
+    if not _discussion_enabled_for(challenge, user):
+        abort(403)
     solved = user_has_solved(user.id, challenge_id) or user.type == "admin"
     if not solved:
         return render_template("discuss_locked.html", challenge=challenge, user=user), 403
@@ -378,6 +409,8 @@ def discuss_spoiler(challenge_id):
 def discuss_writeup(challenge_id):
     user = get_current_user()
     challenge = _get_accessible_challenge_or_404(challenge_id, user)
+    if not _discussion_enabled_for(challenge, user):
+        abort(403)
     solved = user_has_solved(user.id, challenge_id) or user.type == "admin"
     if not solved:
         return render_template("discuss_locked.html", challenge=challenge, user=user), 403
@@ -389,6 +422,8 @@ def discuss_writeup(challenge_id):
         challenge=challenge,
         user=user,
         criteria=criteria,
+        writeup_locked=_writeup_locked_for(challenge, user),
+        writeup_deadline_passed=_writeup_deadline_passed(challenge),
     )
 
 
@@ -438,6 +473,8 @@ def list_posts():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
+    if not _discussion_enabled_for(challenge, user):
+        return _disabled_response()
 
     if (
         post_type == "spoiler"
@@ -480,6 +517,8 @@ def create_post():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
+    if not _discussion_enabled_for(challenge, user):
+        return _disabled_response()
 
     if parent_id:
         try:
@@ -532,6 +571,11 @@ def create_post():
 def delete_post(post_id):
     post = DiscussionPost.query.get_or_404(post_id)
     user = get_current_user()
+    challenge = _get_accessible_challenge(post.challenge_id, user)
+    if not challenge:
+        return jsonify({"success": False, "errors": "Challenge not found"}), 404
+    if not _discussion_enabled_for(challenge, user):
+        return _disabled_response()
     if post.user_id != user.id and user.type != "admin":
         return jsonify({"success": False, "errors": "Forbidden"}), 403
     post.hidden = True
@@ -657,6 +701,8 @@ def list_writeups():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
+    if not _discussion_enabled_for(challenge, user):
+        return _disabled_response()
 
     is_admin = user.type == "admin"
 
@@ -712,6 +758,8 @@ def get_my_writeup():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
+    if not _discussion_enabled_for(challenge, user):
+        return _disabled_response()
     if not user_has_solved(user.id, challenge_id) and user.type != "admin":
         return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
 
@@ -745,9 +793,18 @@ def save_writeup():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
+    if not _discussion_enabled_for(challenge, user):
+        return _disabled_response()
 
     if not user_has_solved(user.id, challenge_id) and user.type != "admin":
         return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
+    if _writeup_locked_for(challenge, user):
+        return jsonify(
+            {
+                "success": False,
+                "errors": "The writeup editing deadline has passed.",
+            }
+        ), 403
 
     sub = WriteupSubmission.query.filter_by(
         challenge_id=challenge_id, user_id=user.id

@@ -1,3 +1,4 @@
+import datetime
 from dataclasses import dataclass
 
 from flask import Blueprint
@@ -59,6 +60,30 @@ class BaseChallenge(object):
     scripts = {}
     challenge_model = Challenges
 
+    @staticmethod
+    def _normalize_data(data):
+        """Normalize challenge fields that are submitted as HTML form strings."""
+        data = dict(data)
+        if "writeup_deadline" in data:
+            value = data["writeup_deadline"]
+            if value in (None, ""):
+                data["writeup_deadline"] = None
+            elif not isinstance(value, datetime.datetime):
+                try:
+                    # Challenge dates are stored as naive UTC, like other CTFd dates.
+                    value = str(value).strip().replace("Z", "+00:00")
+                    parsed = datetime.datetime.fromisoformat(value)
+                    if parsed.tzinfo is not None:
+                        parsed = parsed.astimezone(datetime.timezone.utc).replace(
+                            tzinfo=None
+                        )
+                    data["writeup_deadline"] = parsed
+                except (TypeError, ValueError):
+                    raise ChallengeUpdateException(
+                        "Invalid input for 'writeup_deadline'"
+                    )
+        return data
+
     @classmethod
     def create(cls, request):
         """
@@ -67,7 +92,10 @@ class BaseChallenge(object):
         :param request:
         :return:
         """
-        data = request.form or request.get_json()
+        try:
+            data = cls._normalize_data(request.form or request.get_json())
+        except ChallengeUpdateException as e:
+            raise ChallengeCreateException(str(e))
 
         challenge = cls.challenge_model(**data)
 
@@ -116,6 +144,12 @@ class BaseChallenge(object):
             "decay": challenge.decay if challenge.function != "static" else None,
             "minimum": challenge.minimum if challenge.function != "static" else None,
             "function": challenge.function,
+            "discussion_enabled": challenge.discussion_enabled,
+            "writeup_deadline": (
+                challenge.writeup_deadline.isoformat() + "Z"
+                if challenge.writeup_deadline
+                else None
+            ),
             "type": challenge.type,
             "type_data": {
                 "id": cls.id,
@@ -136,7 +170,7 @@ class BaseChallenge(object):
         :param request:
         :return:
         """
-        data = request.form or request.get_json()
+        data = cls._normalize_data(request.form or request.get_json())
         for attr, value in data.items():
             # We need to set these to floats so that the next operations don't operate on strings
             if attr in ("initial", "minimum", "decay") and value is not None:
