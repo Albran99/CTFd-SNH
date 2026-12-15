@@ -1,4 +1,4 @@
-from marshmallow import validate
+from marshmallow import pre_load, validate
 from marshmallow.exceptions import ValidationError
 from marshmallow_sqlalchemy import field_for
 
@@ -84,3 +84,11 @@ class ChallengeSchema(ma.ModelSchema):
         "requirements",
         validate=[ChallengeRequirementsValidator()],
     )
+
+    @pre_load
+    def normalize_optional_deadline(self, data):
+        """HTML datetime-local inputs submit an empty string when left blank."""
+        if hasattr(data, "get") and data.get("writeup_deadline") == "":
+            data = dict(data)
+            data["writeup_deadline"] = None
+        return data

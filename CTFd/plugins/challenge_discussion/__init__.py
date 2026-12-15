@@ -316,8 +316,20 @@ def _get_accessible_challenge_or_404(challenge_id, user):
     return challenge
 
 
-def _discussion_enabled_for(challenge, user):
-    return user.type == "admin" or challenge.discussion_enabled
+def _page_enabled_for(challenge, user, setting):
+    return user.type == "admin" or getattr(challenge, setting)
+
+
+def _post_page_setting(post_type):
+    if post_type == "general":
+        return "general_discussion_enabled"
+    return "post_solve_discussion_enabled"
+
+
+def _post_page_name(post_type):
+    if post_type == "general":
+        return "general discussion"
+    return "post-solve discussion"
 
 
 def _writeup_locked_for(challenge, user, now=None):
@@ -333,11 +345,11 @@ def _writeup_deadline_passed(challenge, now=None):
     return now >= challenge.writeup_deadline
 
 
-def _disabled_response():
+def _disabled_response(page_name):
     return jsonify(
         {
             "success": False,
-            "errors": "Discussion and writeup pages are disabled for this challenge.",
+            "errors": f"The {page_name} page is disabled for this challenge.",
         }
     ), 403
 
@@ -408,7 +420,7 @@ discussion_bp = Blueprint(
 def discuss_general(challenge_id):
     user = get_current_user()
     challenge = _get_accessible_challenge_or_404(challenge_id, user)
-    if not _discussion_enabled_for(challenge, user):
+    if not _page_enabled_for(challenge, user, "general_discussion_enabled"):
         abort(403)
     return render_template("discuss_general.html", challenge=challenge, user=user)
 
@@ -418,7 +430,7 @@ def discuss_general(challenge_id):
 def discuss_spoiler(challenge_id):
     user = get_current_user()
     challenge = _get_accessible_challenge_or_404(challenge_id, user)
-    if not _discussion_enabled_for(challenge, user):
+    if not _page_enabled_for(challenge, user, "post_solve_discussion_enabled"):
         abort(403)
     solved = user_has_solved(user.id, challenge_id) or user.type == "admin"
     if not solved:
@@ -436,7 +448,7 @@ def discuss_spoiler(challenge_id):
 def discuss_writeup(challenge_id):
     user = get_current_user()
     challenge = _get_accessible_challenge_or_404(challenge_id, user)
-    if not _discussion_enabled_for(challenge, user):
+    if not _page_enabled_for(challenge, user, "writeup_enabled"):
         abort(403)
     solved = user_has_solved(user.id, challenge_id) or user.type == "admin"
     if not solved:
@@ -500,8 +512,9 @@ def list_posts():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
-    if not _discussion_enabled_for(challenge, user):
-        return _disabled_response()
+    setting = _post_page_setting(post_type)
+    if not _page_enabled_for(challenge, user, setting):
+        return _disabled_response(_post_page_name(post_type))
 
     if (
         post_type == "spoiler"
@@ -544,8 +557,6 @@ def create_post():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
-    if not _discussion_enabled_for(challenge, user):
-        return _disabled_response()
 
     if parent_id:
         try:
@@ -560,6 +571,10 @@ def create_post():
         if _post_depth(parent) >= MAX_REPLY_DEPTH:
             return jsonify({"success": False, "errors": "Maximum reply depth reached"}), 400
         post_type = parent.post_type  # inherit from parent
+
+    setting = _post_page_setting(post_type)
+    if not _page_enabled_for(challenge, user, setting):
+        return _disabled_response(_post_page_name(post_type))
 
     if (
         post_type == "spoiler"
@@ -601,8 +616,9 @@ def delete_post(post_id):
     challenge = _get_accessible_challenge(post.challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
-    if not _discussion_enabled_for(challenge, user):
-        return _disabled_response()
+    setting = _post_page_setting(post.post_type)
+    if not _page_enabled_for(challenge, user, setting):
+        return _disabled_response(_post_page_name(post.post_type))
     if post.user_id != user.id and user.type != "admin":
         return jsonify({"success": False, "errors": "Forbidden"}), 403
     post.hidden = True
@@ -728,8 +744,8 @@ def list_writeups():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
-    if not _discussion_enabled_for(challenge, user):
-        return _disabled_response()
+    if not _page_enabled_for(challenge, user, "writeup_enabled"):
+        return _disabled_response("writeup")
 
     is_admin = user.type == "admin"
 
@@ -785,8 +801,8 @@ def get_my_writeup():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
-    if not _discussion_enabled_for(challenge, user):
-        return _disabled_response()
+    if not _page_enabled_for(challenge, user, "writeup_enabled"):
+        return _disabled_response("writeup")
     if not user_has_solved(user.id, challenge_id) and user.type != "admin":
         return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
 
@@ -820,8 +836,8 @@ def save_writeup():
     challenge = _get_accessible_challenge(challenge_id, user)
     if not challenge:
         return jsonify({"success": False, "errors": "Challenge not found"}), 404
-    if not _discussion_enabled_for(challenge, user):
-        return _disabled_response()
+    if not _page_enabled_for(challenge, user, "writeup_enabled"):
+        return _disabled_response("writeup")
 
     if not user_has_solved(user.id, challenge_id) and user.type != "admin":
         return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403

@@ -56,13 +56,20 @@
 
 	{% block state %}
 	<div class="form-group">
-		<div class="custom-control custom-switch">
-			<input type="checkbox" class="custom-control-input" id="discussion-enabled" name="discussion_enabled" checked>
-			<label class="custom-control-label" for="discussion-enabled">Enable discussion and writeup pages</label>
+		<label>Extra challenge pages</label>
+		<div class="custom-control custom-switch mb-2">
+			<input type="checkbox" class="custom-control-input" id="general-discussion-enabled" name="general_discussion_enabled" checked>
+			<label class="custom-control-label" for="general-discussion-enabled">General discussion</label>
 		</div>
-		<small class="form-text text-muted">
-			Creates the general discussion, post-solve discussion, and writeup pages. When disabled, only admins can access them.
-		</small>
+		<div class="custom-control custom-switch mb-2">
+			<input type="checkbox" class="custom-control-input" id="post-solve-discussion-enabled" name="post_solve_discussion_enabled" checked>
+			<label class="custom-control-label" for="post-solve-discussion-enabled">Post-solve discussion</label>
+		</div>
+		<div class="custom-control custom-switch">
+			<input type="checkbox" class="custom-control-input" id="writeup-enabled" name="writeup_enabled" checked>
+			<label class="custom-control-label" for="writeup-enabled">Writeup page</label>
+		</div>
+		<small class="form-text text-muted">Disabled pages remain accessible to admins only.</small>
 	</div>
 
 	<div class="form-group">

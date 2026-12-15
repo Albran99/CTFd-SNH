@@ -328,6 +328,14 @@
   // Save writeup
   // -------------------------------------------------------------------------
 
+  function lockWriteupEditor(message) {
+    WRITEUP_LOCKED = true;
+    document.getElementById("writeup-content").disabled = true;
+    document.getElementById("writeup-save-btn").disabled = true;
+    document.getElementById("revise-writeup-btn").classList.add("d-none");
+    document.getElementById("writeup-save-status").textContent = message;
+  }
+
   document.getElementById("writeup-form").addEventListener("submit", function (e) {
     e.preventDefault();
     if (WRITEUP_LOCKED && !IS_ADMIN) return;
@@ -355,6 +363,9 @@
           renderOwnWriteup(data.data);
         } else {
           status.textContent = "";
+          if ((data.errors || "").toLowerCase().indexOf("deadline") !== -1) {
+            lockWriteupEditor("Editing deadline passed");
+          }
           alert(data.errors || "Save failed");
         }
       })

@@ -129,6 +129,15 @@ class Challenges(db.Model):
     discussion_enabled = db.Column(
         db.Boolean, nullable=False, default=True, server_default=db.true()
     )
+    general_discussion_enabled = db.Column(
+        db.Boolean, nullable=False, default=True, server_default=db.true()
+    )
+    post_solve_discussion_enabled = db.Column(
+        db.Boolean, nullable=False, default=True, server_default=db.true()
+    )
+    writeup_enabled = db.Column(
+        db.Boolean, nullable=False, default=True, server_default=db.true()
+    )
     writeup_deadline = db.Column(db.DateTime, nullable=True)
     module_id = db.Column(
         db.Integer, db.ForeignKey("modules.id", ondelete="SET NULL"), nullable=True

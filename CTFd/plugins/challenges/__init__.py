@@ -59,11 +59,20 @@ class BaseChallenge(object):
     templates = {}
     scripts = {}
     challenge_model = Challenges
+    discussion_page_fields = (
+        "general_discussion_enabled",
+        "post_solve_discussion_enabled",
+        "writeup_enabled",
+    )
 
     @staticmethod
     def _normalize_data(data):
         """Normalize challenge fields that are submitted as HTML form strings."""
         data = dict(data)
+        # Backwards compatibility for callers using the original all-pages toggle.
+        if "discussion_enabled" in data:
+            for field in BaseChallenge.discussion_page_fields:
+                data.setdefault(field, data["discussion_enabled"])
         if "writeup_deadline" in data:
             value = data["writeup_deadline"]
             if value in (None, ""):
@@ -144,7 +153,12 @@ class BaseChallenge(object):
             "decay": challenge.decay if challenge.function != "static" else None,
             "minimum": challenge.minimum if challenge.function != "static" else None,
             "function": challenge.function,
-            "discussion_enabled": challenge.discussion_enabled,
+            "discussion_enabled": all(
+                getattr(challenge, field) for field in cls.discussion_page_fields
+            ),
+            "general_discussion_enabled": challenge.general_discussion_enabled,
+            "post_solve_discussion_enabled": challenge.post_solve_discussion_enabled,
+            "writeup_enabled": challenge.writeup_enabled,
             "writeup_deadline": (
                 challenge.writeup_deadline.isoformat() + "Z"
                 if challenge.writeup_deadline

@@ -17,17 +17,38 @@
             }
         } catch (e) {}
         var input = document.querySelector("#challenge-window #challenge-id");
-        if (input && input.value) return { id: input.value, discussion_enabled: true };
+        if (input && input.value) return { id: input.value };
         return null;
     }
 
-    function injectButtons(challengeId) {
+    function settingEnabled(challenge, name) {
+        return challenge[name] !== false;
+    }
+
+    function injectButtons(challenge) {
         var modal = document.getElementById("challenge-window");
         if (!modal) return;
 
+        var challengeId = challenge.id;
+        var generalEnabled = settingEnabled(
+            challenge,
+            "general_discussion_enabled"
+        );
+        var spoilerEnabled = settingEnabled(
+            challenge,
+            "post_solve_discussion_enabled"
+        );
+        var writeupEnabled = settingEnabled(challenge, "writeup_enabled");
+        var signature = [
+            challengeId,
+            generalEnabled,
+            spoilerEnabled,
+            writeupEnabled,
+        ].join(":");
         var existing = modal.querySelector(".discussion-plugin-btn-group");
-        if (existing && existing.dataset.challengeId === String(challengeId)) return;
+        if (existing && existing.dataset.signature === signature) return;
         if (existing) existing.remove();
+        if (!generalEnabled && !spoilerEnabled && !writeupEnabled) return;
 
         var footer = modal.querySelector(".modal-footer") ||
                       modal.querySelector(".modal-body") ||
@@ -36,6 +57,7 @@
         var buttonGroup = document.createElement("div");
         buttonGroup.className = "discussion-plugin-btn-group d-flex flex-wrap gap-2 mt-3";
         buttonGroup.dataset.challengeId = challengeId;
+        buttonGroup.dataset.signature = signature;
 
         function makeBtn(label, icon, cls, url) {
             var a = document.createElement("a");
@@ -48,22 +70,39 @@
             return a;
         }
 
-        var challengesRoot = window.location.pathname.endsWith("/") ? window.location.pathname.slice(0, -1) : window.location.pathname;
-        buttonGroup.appendChild(makeBtn("General discussion", "fa-comments", "btn-outline-info", challengesRoot + "/" + challengeId + "/discuss/general"));
-        buttonGroup.appendChild(makeBtn("Post solution", "fa-lock", "btn-outline-warning", challengesRoot + "/" + challengeId + "/discuss/spoiler"));
-        buttonGroup.appendChild(makeBtn("Writeup", "fa-pen-to-square", "btn-outline-success", challengesRoot + "/" + challengeId + "/discuss/writeup"));
+        var challengesRoot = window.location.pathname.endsWith("/")
+            ? window.location.pathname.slice(0, -1)
+            : window.location.pathname;
+        if (generalEnabled) {
+            buttonGroup.appendChild(makeBtn(
+                "General discussion",
+                "fa-comments",
+                "btn-outline-info",
+                challengesRoot + "/" + challengeId + "/discuss/general"
+            ));
+        }
+        if (spoilerEnabled) {
+            buttonGroup.appendChild(makeBtn(
+                "Post solution",
+                "fa-lock",
+                "btn-outline-warning",
+                challengesRoot + "/" + challengeId + "/discuss/spoiler"
+            ));
+        }
+        if (writeupEnabled) {
+            buttonGroup.appendChild(makeBtn(
+                "Writeup",
+                "fa-pen-to-square",
+                "btn-outline-success",
+                challengesRoot + "/" + challengeId + "/discuss/writeup"
+            ));
+        }
         footer.appendChild(buttonGroup);
     }
 
     function ensureButtons() {
         var data = getChallengeData();
-        var modal = document.getElementById("challenge-window");
-        var existing = modal && modal.querySelector(".discussion-plugin-btn-group");
-        if (data && data.discussion_enabled === false) {
-            if (existing) existing.remove();
-            return;
-        }
-        if (data && data.id) injectButtons(data.id);
+        if (data && data.id) injectButtons(data);
     }
 
     document.addEventListener("shown.bs.modal", function (e) {
