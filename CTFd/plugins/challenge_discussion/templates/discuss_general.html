@@ -26,9 +26,14 @@
       </form>
     </div>
   </div>
-  <a href="../../../challenges" class="btn btn-outline-secondary mb-4">
-    <i class="fas fa-arrow-left"></i> Back to Challenges
-  </a>
+  <div class="d-flex flex-wrap gap-2 mb-4">
+    <a href="{{ url_for('challenge_discussion.forum') }}" class="btn btn-outline-primary">
+      <i class="fas fa-comments"></i> Back to Forum
+    </a>
+    <a href="../../../challenges" class="btn btn-outline-secondary">
+      <i class="fas fa-arrow-left"></i> Back to Challenges
+    </a>
+  </div>
 </div>
 {% endblock %}
 

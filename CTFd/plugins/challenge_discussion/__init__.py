@@ -2,6 +2,7 @@
 Challenge Discussion Plugin
 
 Three independent pages per challenge:
+- /forum                              — challenge-wide discussion index
 - /challenges/<id>/discuss/general   — spoiler-free, open to all authenticated users
 - /challenges/<id>/discuss/spoiler   — post-solve only (403 for unsolved users)
 - /challenges/<id>/discuss/writeup   — post-solve writeup with rubric grading
@@ -24,14 +25,18 @@ from flask import (
     render_template,
     request,
 )
+from sqlalchemy import func
 
-from CTFd.models import Challenges, Solves, Users, db
-from CTFd.plugins import register_plugin_assets_directory, register_plugin_script
+from CTFd.models import Challenges, Solves, db
+from CTFd.plugins import (
+    register_plugin_assets_directory,
+    register_plugin_script,
+    register_user_page_menu_bar,
+)
 from CTFd.plugins.migrations import upgrade
 from CTFd.utils.decorators import admins_only, authed_only, ratelimit
 from CTFd.utils.modules import can_access_challenge
 from CTFd.utils.user import get_current_user
-
 
 MAX_CONTENT_LENGTH = 10000
 MAX_REPLY_DEPTH = 6
@@ -63,7 +68,9 @@ class DiscussionPost(db.Model):
     date = db.Column(db.DateTime, default=datetime.datetime.utcnow)
     hidden = db.Column(db.Boolean, default=False)
 
-    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="select")
+    challenge = db.relationship(
+        "Challenges", foreign_keys=[challenge_id], lazy="select"
+    )
     user = db.relationship("Users", foreign_keys=[user_id], lazy="select")
     replies = db.relationship(
         "DiscussionPost",
@@ -122,10 +129,14 @@ class WriteupSubmission(db.Model):
     )
 
     __table_args__ = (
-        db.UniqueConstraint("challenge_id", "user_id", name="uq_writeup_challenge_user"),
+        db.UniqueConstraint(
+            "challenge_id", "user_id", name="uq_writeup_challenge_user"
+        ),
     )
 
-    challenge = db.relationship("Challenges", foreign_keys=[challenge_id], lazy="select")
+    challenge = db.relationship(
+        "Challenges", foreign_keys=[challenge_id], lazy="select"
+    )
     user = db.relationship("Users", foreign_keys=[user_id], lazy="select")
     review = db.relationship(
         "WriteupReview",
@@ -164,7 +175,9 @@ class WriteupSubmission(db.Model):
         else:
             data["review"] = None
         if include_revisions:
-            data["previous_versions"] = [revision.serialize() for revision in self.revisions]
+            data["previous_versions"] = [
+                revision.serialize() for revision in self.revisions
+            ]
         return data
 
 
@@ -202,11 +215,9 @@ class WriteupReview(db.Model):
     reviewer = db.relationship("Users", foreign_keys=[reviewer_id], lazy="select")
 
     def serialize(self):
-        criteria = (
-            WriteupRubricCriterion.query.order_by(
-                WriteupRubricCriterion.display_order
-            ).all()
-        )
+        criteria = WriteupRubricCriterion.query.order_by(
+            WriteupRubricCriterion.display_order
+        ).all()
         criterion_scores = []
         for c in criteria:
             criterion_scores.append(
@@ -284,17 +295,25 @@ def _get_accessible_challenge(challenge_id, user):
     challenge = Challenges.query.filter_by(id=challenge_id).first()
     if not challenge:
         return None
-    if user.type != "admin":
-        if (
-            challenge.state != "visible"
-            or not can_access_challenge(challenge, user)
-            or _blocked_by_warden(challenge_id, user)
-        ):
-            return None
+    if not _challenge_accessible(challenge, user):
+        return None
     return challenge
 
 
-def _blocked_by_warden(challenge_id, user):
+def _challenge_accessible(challenge, user, blocked_challenge_ids=None):
+    if user.type != "admin":
+        if blocked_challenge_ids is None:
+            blocked_challenge_ids = _blocked_challenges_for(user)
+        if (
+            challenge.state != "visible"
+            or not can_access_challenge(challenge, user)
+            or challenge.id in blocked_challenge_ids
+        ):
+            return False
+    return True
+
+
+def _blocked_challenges_for(user):
     """Honor Warden challenge blocks on this plugin's custom routes.
 
     Warden protects CTFd's challenge list, detail, and attempt endpoints itself.
@@ -302,11 +321,11 @@ def _blocked_by_warden(challenge_id, user):
     the same account-level block without making Warden a hard dependency.
     """
     if "warden" not in current_app.blueprints:
-        return False
+        return set()
 
     from CTFd.plugins.warden.blocks import blocked_for
 
-    return challenge_id in blocked_for(user)
+    return blocked_for(user)
 
 
 def _get_accessible_challenge_or_404(challenge_id, user):
@@ -339,19 +358,22 @@ def _writeup_locked_for(challenge, user, now=None):
 
 
 def _writeup_deadline_passed(challenge, now=None):
-    if challenge.writeup_deadline is None:
+    if not challenge.writeup_deadline_enabled or challenge.writeup_deadline is None:
         return False
     now = now or datetime.datetime.utcnow()
     return now >= challenge.writeup_deadline
 
 
 def _disabled_response(page_name):
-    return jsonify(
-        {
-            "success": False,
-            "errors": f"The {page_name} page is disabled for this challenge.",
-        }
-    ), 403
+    return (
+        jsonify(
+            {
+                "success": False,
+                "errors": f"The {page_name} page is disabled for this challenge.",
+            }
+        ),
+        403,
+    )
 
 
 def _post_depth(post):
@@ -415,6 +437,87 @@ discussion_bp = Blueprint(
 # ---------------------------------------------------------------------------
 
 
+@discussion_bp.route("/forum")
+@authed_only
+def forum():
+    user = get_current_user()
+    blocked_challenge_ids = _blocked_challenges_for(user)
+    challenges = Challenges.query.order_by(
+        Challenges.category.asc(), Challenges.position.asc(), Challenges.name.asc()
+    ).all()
+    challenges = [
+        challenge
+        for challenge in challenges
+        if _challenge_accessible(challenge, user, blocked_challenge_ids)
+    ]
+
+    challenge_ids = [challenge.id for challenge in challenges]
+    counts = {}
+    latest_activity = {}
+    if challenge_ids:
+        count_rows = (
+            db.session.query(
+                DiscussionPost.challenge_id,
+                DiscussionPost.post_type,
+                func.count(DiscussionPost.id),
+                func.max(DiscussionPost.date),
+            )
+            .filter(
+                DiscussionPost.challenge_id.in_(challenge_ids),
+                DiscussionPost.hidden.is_(False),
+            )
+            .group_by(DiscussionPost.challenge_id, DiscussionPost.post_type)
+            .all()
+        )
+        for challenge_id, post_type, post_count, last_post_at in count_rows:
+            counts[(challenge_id, post_type)] = post_count
+            previous = latest_activity.get(challenge_id)
+            if previous is None or (last_post_at and last_post_at > previous):
+                latest_activity[challenge_id] = last_post_at
+
+    if user.type == "admin":
+        solved_ids = set(challenge_ids)
+    else:
+        solved_ids = {
+            challenge_id
+            for (challenge_id,) in db.session.query(Solves.challenge_id)
+            .filter(
+                Solves.user_id == user.id,
+                Solves.challenge_id.in_(challenge_ids),
+            )
+            .all()
+        }
+
+    rows = []
+    for challenge in challenges:
+        general_count = counts.get((challenge.id, "general"), 0)
+        post_solve_count = counts.get((challenge.id, "spoiler"), 0)
+        rows.append(
+            {
+                "challenge": challenge,
+                "general_count": general_count,
+                "post_solve_count": post_solve_count,
+                "total_count": general_count + post_solve_count,
+                "general_enabled": _page_enabled_for(
+                    challenge, user, "general_discussion_enabled"
+                ),
+                "post_solve_enabled": _page_enabled_for(
+                    challenge, user, "post_solve_discussion_enabled"
+                ),
+                "post_solve_unlocked": challenge.id in solved_ids,
+                "last_post_at": latest_activity.get(challenge.id),
+            }
+        )
+
+    return render_template(
+        "forum.html",
+        rows=rows,
+        challenge_count=len(rows),
+        comment_count=sum(row["total_count"] for row in rows),
+        active_challenge_count=sum(1 for row in rows if row["total_count"]),
+    )
+
+
 @discussion_bp.route("/challenges/<int:challenge_id>/discuss/general")
 @authed_only
 def discuss_general(challenge_id):
@@ -434,7 +537,10 @@ def discuss_spoiler(challenge_id):
         abort(403)
     solved = user_has_solved(user.id, challenge_id) or user.type == "admin"
     if not solved:
-        return render_template("discuss_locked.html", challenge=challenge, user=user), 403
+        return (
+            render_template("discuss_locked.html", challenge=challenge, user=user),
+            403,
+        )
     return render_template("discuss_spoiler.html", challenge=challenge, user=user)
 
 
@@ -452,7 +558,10 @@ def discuss_writeup(challenge_id):
         abort(403)
     solved = user_has_solved(user.id, challenge_id) or user.type == "admin"
     if not solved:
-        return render_template("discuss_locked.html", challenge=challenge, user=user), 403
+        return (
+            render_template("discuss_locked.html", challenge=challenge, user=user),
+            403,
+        )
     criteria = WriteupRubricCriterion.query.order_by(
         WriteupRubricCriterion.display_order
     ).all()
@@ -506,7 +615,12 @@ def list_posts():
     post_type = request.args.get("type")
 
     if not challenge_id or post_type not in ("general", "spoiler"):
-        return jsonify({"success": False, "errors": "challenge_id and valid type required"}), 400
+        return (
+            jsonify(
+                {"success": False, "errors": "challenge_id and valid type required"}
+            ),
+            400,
+        )
 
     user = get_current_user()
     challenge = _get_accessible_challenge(challenge_id, user)
@@ -521,7 +635,12 @@ def list_posts():
         and not user_has_solved(user.id, challenge_id)
         and user.type != "admin"
     ):
-        return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
+        return (
+            jsonify(
+                {"success": False, "errors": "You must solve this challenge first."}
+            ),
+            403,
+        )
 
     posts = (
         DiscussionPost.query.filter_by(
@@ -562,14 +681,20 @@ def create_post():
         try:
             parent_id = int(parent_id)
         except (TypeError, ValueError):
-            return jsonify({"success": False, "errors": "parent_id must be an integer"}), 400
+            return (
+                jsonify({"success": False, "errors": "parent_id must be an integer"}),
+                400,
+            )
         parent = DiscussionPost.query.filter_by(
             id=parent_id, challenge_id=challenge_id, hidden=False
         ).first()
         if not parent:
             return jsonify({"success": False, "errors": "Parent post not found"}), 404
         if _post_depth(parent) >= MAX_REPLY_DEPTH:
-            return jsonify({"success": False, "errors": "Maximum reply depth reached"}), 400
+            return (
+                jsonify({"success": False, "errors": "Maximum reply depth reached"}),
+                400,
+            )
         post_type = parent.post_type  # inherit from parent
 
     setting = _post_page_setting(post_type)
@@ -581,7 +706,12 @@ def create_post():
         and not user_has_solved(user.id, challenge_id)
         and user.type != "admin"
     ):
-        return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
+        return (
+            jsonify(
+                {"success": False, "errors": "You must solve this challenge first."}
+            ),
+            403,
+        )
 
     post = DiscussionPost(
         challenge_id=challenge_id,
@@ -652,13 +782,16 @@ def create_criterion():
         if max_score < 1:
             raise ValueError
     except (TypeError, ValueError):
-        return jsonify({"success": False, "errors": "max_score must be a positive integer"}), 400
+        return (
+            jsonify(
+                {"success": False, "errors": "max_score must be a positive integer"}
+            ),
+            400,
+        )
 
-    last = (
-        WriteupRubricCriterion.query.order_by(
-            WriteupRubricCriterion.display_order.desc()
-        ).first()
-    )
+    last = WriteupRubricCriterion.query.order_by(
+        WriteupRubricCriterion.display_order.desc()
+    ).first()
     next_order = (last.display_order + 1) if last else 0
 
     description, error = _validate_text(
@@ -702,7 +835,12 @@ def update_criterion(criterion_id):
                 raise ValueError
             criterion.max_score = max_score
         except (TypeError, ValueError):
-            return jsonify({"success": False, "errors": "max_score must be a positive integer"}), 400
+            return (
+                jsonify(
+                    {"success": False, "errors": "max_score must be a positive integer"}
+                ),
+                400,
+            )
     if "display_order" in data:
         try:
             criterion.display_order = int(data["display_order"])
@@ -750,13 +888,17 @@ def list_writeups():
     is_admin = user.type == "admin"
 
     if not is_admin and not user_has_solved(user.id, challenge_id):
-        return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
+        return (
+            jsonify(
+                {"success": False, "errors": "You must solve this challenge first."}
+            ),
+            403,
+        )
 
-    submissions = (
-        WriteupSubmission.query.filter_by(challenge_id=challenge_id)
-        .order_by(WriteupSubmission.created_at.asc())
-        .all()
-    )
+    submissions_query = WriteupSubmission.query.filter_by(challenge_id=challenge_id)
+    if challenge.writeup_private and not is_admin:
+        submissions_query = submissions_query.filter_by(user_id=user.id)
+    submissions = submissions_query.order_by(WriteupSubmission.created_at.asc()).all()
 
     result = []
     for sub in submissions:
@@ -804,7 +946,12 @@ def get_my_writeup():
     if not _page_enabled_for(challenge, user, "writeup_enabled"):
         return _disabled_response("writeup")
     if not user_has_solved(user.id, challenge_id) and user.type != "admin":
-        return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
+        return (
+            jsonify(
+                {"success": False, "errors": "You must solve this challenge first."}
+            ),
+            403,
+        )
 
     sub = WriteupSubmission.query.filter_by(
         challenge_id=challenge_id, user_id=user.id
@@ -812,7 +959,10 @@ def get_my_writeup():
     if not sub:
         return jsonify({"success": True, "data": None})
     return jsonify(
-        {"success": True, "data": sub.serialize(include_review=True, include_revisions=True)}
+        {
+            "success": True,
+            "data": sub.serialize(include_review=True, include_revisions=True),
+        }
     )
 
 
@@ -840,14 +990,22 @@ def save_writeup():
         return _disabled_response("writeup")
 
     if not user_has_solved(user.id, challenge_id) and user.type != "admin":
-        return jsonify({"success": False, "errors": "You must solve this challenge first."}), 403
+        return (
+            jsonify(
+                {"success": False, "errors": "You must solve this challenge first."}
+            ),
+            403,
+        )
     if _writeup_locked_for(challenge, user):
-        return jsonify(
-            {
-                "success": False,
-                "errors": "The writeup editing deadline has passed.",
-            }
-        ), 403
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "errors": "The writeup editing deadline has passed.",
+                }
+            ),
+            403,
+        )
 
     sub = WriteupSubmission.query.filter_by(
         challenge_id=challenge_id, user_id=user.id
@@ -881,11 +1039,16 @@ def save_writeup():
 
     db.session.commit()
     return jsonify(
-        {"success": True, "data": sub.serialize(include_review=True, include_revisions=True)}
+        {
+            "success": True,
+            "data": sub.serialize(include_review=True, include_revisions=True),
+        }
     )
 
 
-@discussion_bp.route("/api/v1/discussion/writeups/<int:submission_id>", methods=["DELETE"])
+@discussion_bp.route(
+    "/api/v1/discussion/writeups/<int:submission_id>", methods=["DELETE"]
+)
 @admins_only
 def delete_writeup(submission_id):
     """Admin: hard-delete a submission and its review."""
@@ -912,7 +1075,15 @@ def submit_review(submission_id):
 
     scores_raw = data.get("scores")
     if not isinstance(scores_raw, dict):
-        return jsonify({"success": False, "errors": "scores must be a JSON object {criterion_id: score}"}), 400
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "errors": "scores must be a JSON object {criterion_id: score}",
+                }
+            ),
+            400,
+        )
 
     criteria = WriteupRubricCriterion.query.all()
 
@@ -985,7 +1156,9 @@ def export_grades():
 
     output = io.StringIO()
     criterion_headers = [_csv_safe(c.name) for c in criteria]
-    fieldnames = ["challenge", "username"] + criterion_headers + ["total", "max", "comment"]
+    fieldnames = (
+        ["challenge", "username"] + criterion_headers + ["total", "max", "comment"]
+    )
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
 
@@ -993,7 +1166,9 @@ def export_grades():
         if not sub.review:
             continue
         row = {
-            "challenge": _csv_safe(sub.challenge.name if sub.challenge else str(sub.challenge_id)),
+            "challenge": _csv_safe(
+                sub.challenge.name if sub.challenge else str(sub.challenge_id)
+            ),
             "username": _csv_safe(sub.user.name if sub.user else "deleted"),
             "total": sub.review.total_score,
             "max": sub.review.max_score,
@@ -1019,7 +1194,10 @@ def export_grades():
 def load(app):
     upgrade(plugin_name="challenge_discussion")
     app.register_blueprint(discussion_bp)
-    register_plugin_assets_directory(app, base_path="/plugins/challenge_discussion/assets/")
+    register_plugin_assets_directory(
+        app, base_path="/plugins/challenge_discussion/assets/"
+    )
     # A relative path also works when the reverse proxy supplies the app prefix
     # through SCRIPT_NAME instead of CTFd's APPLICATION_ROOT configuration.
     register_plugin_script("plugins/challenge_discussion/assets/js/discussion.js")
+    register_user_page_menu_bar("Forum", "/forum")

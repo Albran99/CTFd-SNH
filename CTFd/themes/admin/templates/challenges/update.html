@@ -187,11 +187,40 @@
 	</div>
 
 	<div class="form-group">
-		<label for="writeup-deadline">
-			Writeup editing deadline (UTC)<br>
-			<small class="form-text text-muted">Leave blank to allow writeups to be created and edited at any time.</small>
-		</label>
-		<input type="datetime-local" class="form-control" id="writeup-deadline" name="writeup_deadline" value="{% if challenge.writeup_deadline %}{{ challenge.writeup_deadline.strftime('%Y-%m-%dT%H:%M') }}{% endif %}">
+		<div class="custom-control custom-switch mb-2">
+			<input type="checkbox" class="custom-control-input" id="writeup-deadline-enabled" name="writeup_deadline_enabled" {% if challenge.writeup_deadline_enabled %}checked{% endif %} onchange="document.getElementById('writeup-deadline').disabled = !this.checked; document.getElementById('writeup-deadline').required = this.checked; document.getElementById('writeup-deadline-timezone').disabled = !this.checked;">
+			<label class="custom-control-label" for="writeup-deadline-enabled">Close writeup submissions at a specific time</label>
+		</div>
+		<small class="form-text text-muted mb-2">When disabled, writeups can be created and edited indefinitely.</small>
+		<label for="writeup-deadline">Closing time</label>
+		<input type="datetime-local" class="form-control mb-2" id="writeup-deadline" name="writeup_deadline" value="{{ challenge.writeup_deadline_local }}" {% if not challenge.writeup_deadline_enabled %}disabled{% else %}required{% endif %}>
+		<label for="writeup-deadline-timezone">Timezone</label>
+		<select class="form-control custom-select" id="writeup-deadline-timezone" name="writeup_deadline_timezone" {% if not challenge.writeup_deadline_enabled %}disabled{% endif %}>
+			{% set common_timezones = ['Europe/Rome', 'UTC', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Madrid', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Kolkata', 'Australia/Sydney'] %}
+			{% if challenge.writeup_deadline_timezone not in common_timezones %}<option value="{{ challenge.writeup_deadline_timezone }}" selected>{{ challenge.writeup_deadline_timezone }}</option>{% endif %}
+			<option value="Europe/Rome" {% if challenge.writeup_deadline_timezone == 'Europe/Rome' %}selected{% endif %}>Europe/Rome</option>
+			<option value="UTC" {% if challenge.writeup_deadline_timezone == 'UTC' %}selected{% endif %}>UTC</option>
+			<option value="Europe/London" {% if challenge.writeup_deadline_timezone == 'Europe/London' %}selected{% endif %}>Europe/London</option>
+			<option value="Europe/Berlin" {% if challenge.writeup_deadline_timezone == 'Europe/Berlin' %}selected{% endif %}>Europe/Berlin</option>
+			<option value="Europe/Paris" {% if challenge.writeup_deadline_timezone == 'Europe/Paris' %}selected{% endif %}>Europe/Paris</option>
+			<option value="Europe/Madrid" {% if challenge.writeup_deadline_timezone == 'Europe/Madrid' %}selected{% endif %}>Europe/Madrid</option>
+			<option value="America/New_York" {% if challenge.writeup_deadline_timezone == 'America/New_York' %}selected{% endif %}>America/New York</option>
+			<option value="America/Chicago" {% if challenge.writeup_deadline_timezone == 'America/Chicago' %}selected{% endif %}>America/Chicago</option>
+			<option value="America/Denver" {% if challenge.writeup_deadline_timezone == 'America/Denver' %}selected{% endif %}>America/Denver</option>
+			<option value="America/Los_Angeles" {% if challenge.writeup_deadline_timezone == 'America/Los_Angeles' %}selected{% endif %}>America/Los Angeles</option>
+			<option value="Asia/Tokyo" {% if challenge.writeup_deadline_timezone == 'Asia/Tokyo' %}selected{% endif %}>Asia/Tokyo</option>
+			<option value="Asia/Shanghai" {% if challenge.writeup_deadline_timezone == 'Asia/Shanghai' %}selected{% endif %}>Asia/Shanghai</option>
+			<option value="Asia/Kolkata" {% if challenge.writeup_deadline_timezone == 'Asia/Kolkata' %}selected{% endif %}>Asia/Kolkata</option>
+			<option value="Australia/Sydney" {% if challenge.writeup_deadline_timezone == 'Australia/Sydney' %}selected{% endif %}>Australia/Sydney</option>
+		</select>
+	</div>
+
+	<div class="form-group">
+		<div class="custom-control custom-switch">
+			<input type="checkbox" class="custom-control-input" id="writeup-private" name="writeup_private" {% if challenge.writeup_private %}checked{% endif %}>
+			<label class="custom-control-label" for="writeup-private">Private writeups</label>
+		</div>
+		<small class="form-text text-muted">When enabled, each writeup is visible only to its author and admins.</small>
 	</div>
 
 	<div class="form-group">

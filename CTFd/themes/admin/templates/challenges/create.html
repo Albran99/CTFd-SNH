@@ -73,11 +73,38 @@
 	</div>
 
 	<div class="form-group">
-		<label for="writeup-deadline">
-			Writeup editing deadline (UTC)<br>
-			<small class="form-text text-muted">Leave blank to allow writeups to be created and edited at any time.</small>
-		</label>
-		<input type="datetime-local" class="form-control" id="writeup-deadline" name="writeup_deadline">
+		<div class="custom-control custom-switch mb-2">
+			<input type="checkbox" class="custom-control-input" id="writeup-deadline-enabled" name="writeup_deadline_enabled" onchange="document.getElementById('writeup-deadline').disabled = !this.checked; document.getElementById('writeup-deadline').required = this.checked; document.getElementById('writeup-deadline-timezone').disabled = !this.checked;">
+			<label class="custom-control-label" for="writeup-deadline-enabled">Close writeup submissions at a specific time</label>
+		</div>
+		<small class="form-text text-muted mb-2">When disabled, writeups can be created and edited indefinitely.</small>
+		<label for="writeup-deadline">Closing time</label>
+		<input type="datetime-local" class="form-control mb-2" id="writeup-deadline" name="writeup_deadline" disabled>
+		<label for="writeup-deadline-timezone">Timezone</label>
+		<select class="form-control custom-select" id="writeup-deadline-timezone" name="writeup_deadline_timezone" disabled>
+			<option value="Europe/Rome" selected>Europe/Rome</option>
+			<option value="UTC">UTC</option>
+			<option value="Europe/London">Europe/London</option>
+			<option value="Europe/Berlin">Europe/Berlin</option>
+			<option value="Europe/Paris">Europe/Paris</option>
+			<option value="Europe/Madrid">Europe/Madrid</option>
+			<option value="America/New_York">America/New York</option>
+			<option value="America/Chicago">America/Chicago</option>
+			<option value="America/Denver">America/Denver</option>
+			<option value="America/Los_Angeles">America/Los Angeles</option>
+			<option value="Asia/Tokyo">Asia/Tokyo</option>
+			<option value="Asia/Shanghai">Asia/Shanghai</option>
+			<option value="Asia/Kolkata">Asia/Kolkata</option>
+			<option value="Australia/Sydney">Australia/Sydney</option>
+		</select>
+	</div>
+
+	<div class="form-group">
+		<div class="custom-control custom-switch">
+			<input type="checkbox" class="custom-control-input" id="writeup-private" name="writeup_private">
+			<label class="custom-control-label" for="writeup-private">Private writeups</label>
+		</div>
+		<small class="form-text text-muted">When enabled, each writeup is visible only to its author and admins.</small>
 	</div>
 
 	<input type="hidden" name="state" value="hidden">

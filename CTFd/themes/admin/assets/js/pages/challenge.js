@@ -19,6 +19,30 @@ import NextChallenge from "../components/next/NextChallenge.vue";
 import SolutionEditor from "../components/solution/SolutionEditor.vue";
 import RatingsViewer from "../components/ratings/RatingsViewer.vue";
 
+function formatApiError(response) {
+  const errors = response && response.errors;
+  if (typeof errors === "string") {
+    return errors;
+  }
+  if (Array.isArray(errors)) {
+    return errors.join("\n");
+  }
+  if (errors && typeof errors === "object") {
+    const messages = [];
+    for (const key in errors) {
+      const value = errors[key];
+      messages.push(Array.isArray(value) ? value.join("\n") : String(value));
+    }
+    if (messages.length) {
+      return messages.join("\n");
+    }
+  }
+  return (
+    (response && (response.message || response.error)) ||
+    "Challenge creation failed. Check the server logs for details."
+  );
+}
+
 function loadChalTemplate(challenge) {
   CTFd._internal.challenge = {};
   $.getScript(CTFd.config.urlRoot + challenge.scripts.view, function () {
@@ -49,15 +73,9 @@ function loadChalTemplate(challenge) {
               );
               $("#challenge-create-options").modal();
             } else {
-              let body = "";
-              for (const k in response.errors) {
-                body += response.errors[k].join("\n");
-                body += "\n";
-              }
-
               ezAlert({
                 title: "Error",
-                body: body,
+                body: formatApiError(response),
                 button: "OK",
               });
             }

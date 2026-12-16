@@ -1,6 +1,7 @@
 import datetime
 from collections import defaultdict
 
+import pytz
 from flask_marshmallow import Marshmallow
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.ext.compiler import compiles
@@ -138,7 +139,36 @@ class Challenges(db.Model):
     writeup_enabled = db.Column(
         db.Boolean, nullable=False, default=True, server_default=db.true()
     )
+    writeup_deadline_enabled = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.false()
+    )
     writeup_deadline = db.Column(db.DateTime, nullable=True)
+    writeup_deadline_timezone = db.Column(
+        db.String(64),
+        nullable=False,
+        default="Europe/Rome",
+        server_default="Europe/Rome",
+    )
+    writeup_private = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.false()
+    )
+
+    @property
+    def writeup_deadline_local(self):
+        """Return the UTC deadline formatted in the challenge's selected timezone."""
+        if self.writeup_deadline is None:
+            return ""
+        try:
+            timezone = pytz.timezone(self.writeup_deadline_timezone or "Europe/Rome")
+        except pytz.UnknownTimeZoneError:
+            timezone = pytz.timezone("Europe/Rome")
+        deadline = self.writeup_deadline
+        if deadline.tzinfo is None:
+            deadline = pytz.utc.localize(deadline)
+        else:
+            deadline = deadline.astimezone(pytz.utc)
+        return deadline.astimezone(timezone).strftime("%Y-%m-%dT%H:%M")
+
     module_id = db.Column(
         db.Integer, db.ForeignKey("modules.id", ondelete="SET NULL"), nullable=True
     )

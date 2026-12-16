@@ -10,7 +10,7 @@
 
 <div class="container">
 
-  {% if challenge.writeup_deadline %}
+  {% if challenge.writeup_deadline_enabled and challenge.writeup_deadline %}
   <div class="alert {{ 'alert-warning' if writeup_deadline_passed else 'alert-info' }}">
     {% if writeup_locked %}
       <strong>Writeup editing is closed.</strong> The deadline was
@@ -19,7 +19,8 @@
     {% else %}
       Writeups can be created or edited until
     {% endif %}
-    <span data-time="{{ challenge.writeup_deadline | isoformat }}"></span>.
+    {{ challenge.writeup_deadline_local | replace('T', ' ') }}
+    ({{ challenge.writeup_deadline_timezone }}).
     You can still read submitted and reviewed writeups.
   </div>
   {% endif %}
@@ -116,9 +117,14 @@
     <div class="text-center py-4"><i class="fas fa-circle-notch fa-spin fa-2x"></i></div>
   </div>
 
-  <a href="../../../challenges" class="btn btn-outline-secondary mt-2 mb-4">
-    <i class="fas fa-arrow-left"></i> Back to Challenges
-  </a>
+  <div class="d-flex flex-wrap gap-2 mt-2 mb-4">
+    <a href="{{ url_for('challenge_discussion.forum') }}" class="btn btn-outline-primary">
+      <i class="fas fa-comments"></i> Back to Forum
+    </a>
+    <a href="../../../challenges" class="btn btn-outline-secondary">
+      <i class="fas fa-arrow-left"></i> Back to Challenges
+    </a>
+  </div>
 
 </div>
 {% endblock %}

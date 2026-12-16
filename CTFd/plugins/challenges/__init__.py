@@ -1,6 +1,7 @@
 import datetime
 from dataclasses import dataclass
 
+import pytz
 from flask import Blueprint
 from sqlalchemy.exc import IntegrityError
 
@@ -66,31 +67,64 @@ class BaseChallenge(object):
     )
 
     @staticmethod
-    def _normalize_data(data):
+    def _as_bool(value):
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+
+    @classmethod
+    def _normalize_data(cls, data, challenge=None):
         """Normalize challenge fields that are submitted as HTML form strings."""
         data = dict(data)
         # Backwards compatibility for callers using the original all-pages toggle.
         if "discussion_enabled" in data:
             for field in BaseChallenge.discussion_page_fields:
                 data.setdefault(field, data["discussion_enabled"])
-        if "writeup_deadline" in data:
+        timezone_name = data.get(
+            "writeup_deadline_timezone",
+            getattr(challenge, "writeup_deadline_timezone", None) or "Europe/Rome",
+        )
+        try:
+            timezone = pytz.timezone(timezone_name)
+        except (pytz.UnknownTimeZoneError, AttributeError):
+            raise ChallengeUpdateException("Invalid writeup deadline timezone")
+        data["writeup_deadline_timezone"] = timezone_name
+
+        if "writeup_deadline_enabled" in data:
+            deadline_enabled = cls._as_bool(data["writeup_deadline_enabled"])
+            data["writeup_deadline_enabled"] = deadline_enabled
+        else:
+            deadline_enabled = bool(
+                getattr(challenge, "writeup_deadline_enabled", False)
+            )
+
+        if not deadline_enabled:
+            # The switch is authoritative: a disabled deadline is unlimited.
+            data["writeup_deadline"] = None
+        elif "writeup_deadline" not in data:
+            if challenge is None or challenge.writeup_deadline is None:
+                raise ChallengeUpdateException(
+                    "Writeup closing time is required when the deadline is enabled"
+                )
+        else:
             value = data["writeup_deadline"]
             if value in (None, ""):
-                data["writeup_deadline"] = None
-            elif not isinstance(value, datetime.datetime):
-                try:
-                    # Challenge dates are stored as naive UTC, like other CTFd dates.
+                raise ChallengeUpdateException(
+                    "Writeup closing time is required when the deadline is enabled"
+                )
+            try:
+                if not isinstance(value, datetime.datetime):
                     value = str(value).strip().replace("Z", "+00:00")
-                    parsed = datetime.datetime.fromisoformat(value)
-                    if parsed.tzinfo is not None:
-                        parsed = parsed.astimezone(datetime.timezone.utc).replace(
-                            tzinfo=None
-                        )
-                    data["writeup_deadline"] = parsed
-                except (TypeError, ValueError):
-                    raise ChallengeUpdateException(
-                        "Invalid input for 'writeup_deadline'"
-                    )
+                    value = datetime.datetime.fromisoformat(value)
+                if value.tzinfo is None:
+                    value = timezone.localize(value, is_dst=None)
+                data["writeup_deadline"] = value.astimezone(pytz.utc).replace(
+                    tzinfo=None
+                )
+            except (TypeError, ValueError, pytz.InvalidTimeError):
+                raise ChallengeUpdateException(
+                    "Invalid or ambiguous writeup closing time for the selected timezone"
+                )
         return data
 
     @classmethod
@@ -159,11 +193,15 @@ class BaseChallenge(object):
             "general_discussion_enabled": challenge.general_discussion_enabled,
             "post_solve_discussion_enabled": challenge.post_solve_discussion_enabled,
             "writeup_enabled": challenge.writeup_enabled,
+            "writeup_deadline_enabled": challenge.writeup_deadline_enabled,
             "writeup_deadline": (
                 challenge.writeup_deadline.isoformat() + "Z"
                 if challenge.writeup_deadline
                 else None
             ),
+            "writeup_deadline_local": challenge.writeup_deadline_local,
+            "writeup_deadline_timezone": challenge.writeup_deadline_timezone,
+            "writeup_private": challenge.writeup_private,
             "type": challenge.type,
             "type_data": {
                 "id": cls.id,
@@ -184,7 +222,9 @@ class BaseChallenge(object):
         :param request:
         :return:
         """
-        data = cls._normalize_data(request.form or request.get_json())
+        data = cls._normalize_data(
+            request.form or request.get_json(), challenge=challenge
+        )
         for attr, value in data.items():
             # We need to set these to floats so that the next operations don't operate on strings
             if attr in ("initial", "minimum", "decay") and value is not None:
